@@ -158,7 +158,7 @@ public class KeypadService extends InputMethodService {
         checking = true;
         lastCheckAt = now;
         new Thread(() -> {
-            final String status = KeypadStore.update(getApplicationContext());
+            final String status = KeypadStore.update(getApplicationContext(), force);
             main.post(() -> {
                 checking = false;
                 if (web == null) return;

@@ -64,7 +64,8 @@ public class MainActivity extends Activity {
         box.addView(button("주소 저장하고 지금 받아오기", v -> update()));
         box.addView(button("기본 화면으로 되돌리기", v -> {
             KeypadStore.resetToBundled(this);
-            result.setText("앱에 들어 있던 기본 화면으로 되돌렸습니다.");
+            result.setText("앱에 들어 있던 기본 화면으로 되돌렸습니다. "
+                    + "'지금 받아오기'를 누를 때까지 자동 업데이트를 멈춥니다.");
             refreshState();
         }));
         result = text("", 14, false);
@@ -92,7 +93,7 @@ public class MainActivity extends Activity {
         KeypadStore.setUrl(this, urlBox.getText().toString());
         result.setText("받아오는 중…");
         new Thread(() -> {
-            final String status = KeypadStore.update(getApplicationContext());
+            final String status = KeypadStore.update(getApplicationContext(), true);
             runOnUiThread(() -> {
                 if ("updated".equals(status)) result.setText("새 화면을 받아 적용했습니다.");
                 else if ("same".equals(status)) result.setText("이미 최신 화면입니다.");
