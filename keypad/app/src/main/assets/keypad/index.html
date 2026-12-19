@@ -32,7 +32,10 @@
     background: var(--key); border-radius: 7px; font-size: 21px; line-height: 1;
     box-shadow: 0 1px 0 rgba(0,0,0,.22); white-space: nowrap; overflow: hidden;
   }
+  .cap { position: relative; }
+  .key.big .cap { font-size: 27px; }
   .key.fn .cap { background: var(--key2); font-size: 15px; }
+  .hint { position: absolute; top: 4px; right: 7px; font-size: 11px; color: var(--hint); }
   .key.num .cap { font-size: 18px; }
   .key.space .cap { font-size: 12px; color: var(--hint); }
   .key.enter .cap { background: var(--accent); color: var(--accent-text); font-size: 15px; }
@@ -65,31 +68,53 @@
 'use strict';
 
 /* ───────── 설정: 여기 값만 바꿔도 모양이 바뀝니다 ───────── */
-const VERSION = 'v1';        // 화면이 새로 반영됐는지 스페이스바에서 확인하는 표시
+const VERSION = 'v2';        // 화면이 새로 반영됐는지 스페이스바에서 확인하는 표시
 const HEIGHT_DP = 290;       // 키패드 전체 높이
 const REPEAT_DELAY = 380;    // 지우기 키를 누르고 있을 때 연속 삭제가 시작되는 시간(ms)
 const REPEAT_EVERY = 55;     // 연속 삭제 간격(ms)
-const LONG_PRESS = 600;      // 길게 누르기 판정 시간(ms)
+const LONG_PRESS = 450;      // 길게 누르기 판정 시간(ms)
 
 /* ───────── 자판 배열 ───────── */
 const NUM = [...'1234567890'];
 const LAYERS = {
-  ko: [NUM, [...'ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ'], [...'ㅁㄴㅇㄹㅎㅗㅓㅏㅣ'], ['shift', ...'ㅋㅌㅊㅍㅠㅜㅡ', 'back']],
+  // 한글: 나랏글
+  ko: [
+    ['ㄱ', 'ㄴ', 'ㅏㅓ', 'back'],
+    ['ㄹ', 'ㅁ', 'ㅗㅜ', '?'],
+    ['ㅅ', 'ㅇ', 'ㅣ', '!'],
+    ['add', 'ㅡ', 'dbl', '~'],
+  ],
   en: [NUM, [...'qwertyuiop'], [...'asdfghjkl'], ['shift', ...'zxcvbnm', 'back']],
   sym1: [NUM, [...'+×÷=/_<>[]'], [...'!@#₩%^&*()'], ['page', ...'-\'":;?~', 'back']],
   sym2: [NUM, [...'`|\\{}€$£¥°'], [...'•○●□■♤♡◇♧☆'], ['page', ...'…·¿¡«»※', 'back']],
 };
 const BOTTOM = ['sym', 'lang', ',', 'space', '.', 'enter'];
+const FN = new Set(['shift', 'back', 'page', 'sym', 'lang', 'space', 'enter', 'add', 'dbl']);
 const WIDTH = { shift: 1.5, back: 1.5, page: 1.5, sym: 1.5, lang: 1.2, space: 4, enter: 1.5 };
-const KO_SHIFT = { 'ㅂ': 'ㅃ', 'ㅈ': 'ㅉ', 'ㄷ': 'ㄸ', 'ㄱ': 'ㄲ', 'ㅅ': 'ㅆ', 'ㅐ': 'ㅒ', 'ㅔ': 'ㅖ' };
+const KO_WIDTH = { back: 0.7, '?': 0.7, '!': 0.7, '~': 0.7 };   // 나랏글 오른쪽 좁은 줄
+// 한글 자판에서 길게 누르면 들어가는 숫자
+const LONG_DIGIT = { 'ㄱ': '1', 'ㄴ': '2', 'ㅏㅓ': '3', 'ㄹ': '4', 'ㅁ': '5', 'ㅗㅜ': '6', 'ㅅ': '7', 'ㅇ': '8', 'ㅣ': '9', 'ㅡ': '0' };
 
-/* ───────── 한글 조합 (두벌식) ───────── */
+/* ───────── 나랏글 규칙 ───────── */
+// 획추가: 마지막 글자에 획을 더한다 (다시 누르면 돌아온다)
+const STROKE = {
+  'ㄱ': 'ㅋ', 'ㅋ': 'ㄱ', 'ㄴ': 'ㄷ', 'ㄷ': 'ㅌ', 'ㅌ': 'ㄴ', 'ㅁ': 'ㅂ', 'ㅂ': 'ㅍ', 'ㅍ': 'ㅁ',
+  'ㅅ': 'ㅈ', 'ㅈ': 'ㅊ', 'ㅊ': 'ㅅ', 'ㅇ': 'ㅎ', 'ㅎ': 'ㅇ',
+  'ㅏ': 'ㅑ', 'ㅑ': 'ㅏ', 'ㅓ': 'ㅕ', 'ㅕ': 'ㅓ', 'ㅗ': 'ㅛ', 'ㅛ': 'ㅗ', 'ㅜ': 'ㅠ', 'ㅠ': 'ㅜ',
+  'ㅐ': 'ㅒ', 'ㅒ': 'ㅐ', 'ㅔ': 'ㅖ', 'ㅖ': 'ㅔ',
+};
+// 쌍자음: 마지막 자음을 된소리로 바꾼다 (다시 누르면 돌아온다)
+const DOUBLE = {
+  'ㄱ': 'ㄲ', 'ㅋ': 'ㄲ', 'ㄲ': 'ㄱ', 'ㄴ': 'ㄸ', 'ㄷ': 'ㄸ', 'ㅌ': 'ㄸ', 'ㄸ': 'ㄷ',
+  'ㅁ': 'ㅃ', 'ㅂ': 'ㅃ', 'ㅍ': 'ㅃ', 'ㅃ': 'ㅂ', 'ㅅ': 'ㅆ', 'ㅆ': 'ㅅ', 'ㅈ': 'ㅉ', 'ㅊ': 'ㅉ', 'ㅉ': 'ㅈ',
+};
+
+/* ───────── 한글 조합: 자모 목록 → 글자 ───────── */
 const CHO = [...'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'];
 const JUNG = [...'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'];
 const JONG = ['', ...'ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ'];
 const JUNG_PAIR = { 'ㅗㅏ': 'ㅘ', 'ㅗㅐ': 'ㅙ', 'ㅗㅣ': 'ㅚ', 'ㅜㅓ': 'ㅝ', 'ㅜㅔ': 'ㅞ', 'ㅜㅣ': 'ㅟ', 'ㅡㅣ': 'ㅢ' };
 const JONG_PAIR = { 'ㄱㅅ': 'ㄳ', 'ㄴㅈ': 'ㄵ', 'ㄴㅎ': 'ㄶ', 'ㄹㄱ': 'ㄺ', 'ㄹㅁ': 'ㄻ', 'ㄹㅂ': 'ㄼ', 'ㄹㅅ': 'ㄽ', 'ㄹㅌ': 'ㄾ', 'ㄹㅍ': 'ㄿ', 'ㄹㅎ': 'ㅀ', 'ㅂㅅ': 'ㅄ' };
-const isJamo = ch => CHO.includes(ch) || JUNG.includes(ch);
 
 // 누른 자모 목록을 글자(음절) 목록으로 바꾼다.
 function composeAll(keys) {
@@ -166,7 +191,7 @@ let lang = 'ko';        // 'ko' | 'en'
 let symPage = 0;        // 0 = 글자판, 1·2 = 기호판
 let shift = 0;          // 0 꺼짐, 1 한 글자만, 2 고정(영문)
 let shiftAt = 0;
-let buf = [];           // 조합 중인 글자의 자모
+let buf = [];           // 아직 확정되지 않은 글자(1~2자)의 자모
 let enterLabel = '⏎';
 let spaceNote = '';
 let noteTimer = 0;
@@ -184,29 +209,34 @@ function label(k) {
     case 'lang': return '한/영';
     case 'space': return spaceNote || '나만의 키패드 ' + VERSION;
     case 'enter': return enterLabel;
+    case 'add': return '획추가';
+    case 'dbl': return '쌍자음';
   }
-  if (shift && !symPage) {
-    if (lang === 'ko') return KO_SHIFT[k] || k;
-    if (/^[a-z]$/.test(k)) return k.toUpperCase();
-  }
+  if (shift && layerName() === 'en' && /^[a-z]$/.test(k)) return k.toUpperCase();
   return k;
 }
 function draw() {
   kb.textContent = '';
-  const rows = [...LAYERS[layerName()], BOTTOM];
+  const layer = layerName();
+  const rows = [...LAYERS[layer], BOTTOM];
   rows.forEach((row, r) => {
     const el = document.createElement('div');
     el.className = 'row';
+    const main = r < rows.length - 1;
     const pad = row.length === 9 && r === 2;
     if (pad) el.appendChild(Object.assign(document.createElement('div'), { className: 'gap' }));
     for (const k of row) {
       const key = document.createElement('div');
-      const fn = k.length > 1;
-      key.className = 'key' + (fn ? ' fn ' + k : '') + (r === 0 ? ' num' : '');
-      key.style.flexGrow = WIDTH[k] || 1;
+      key.className = 'key' + (FN.has(k) ? ' fn ' + k : '')
+        + (main && layer === 'ko' ? ' big' : '') + (r === 0 && layer !== 'ko' ? ' num' : '');
+      key.style.flexGrow = (main && layer === 'ko' && KO_WIDTH[k]) || WIDTH[k] || 1;
       key.dataset.k = k;
       const cap = document.createElement('div');
       cap.className = 'cap';
+      key.txt = cap.appendChild(document.createElement('span'));
+      if (main && layer === 'ko' && LONG_DIGIT[k]) {
+        cap.appendChild(Object.assign(document.createElement('span'), { className: 'hint', textContent: LONG_DIGIT[k] }));
+      }
       key.appendChild(cap);
       el.appendChild(key);
     }
@@ -217,7 +247,7 @@ function draw() {
 }
 function relabel() {
   for (const key of kb.querySelectorAll('.key')) {
-    key.firstChild.textContent = label(key.dataset.k);
+    key.txt.textContent = label(key.dataset.k);
     if (key.dataset.k === 'shift') key.classList.toggle('on', shift > 0);
   }
 }
@@ -232,30 +262,72 @@ function note(text) {
 function flush() {
   if (buf.length) { buf = []; K.finishCompose(); }
 }
-function typeJamo(j) {
-  buf.push(j);
+// buf 를 글자로 바꿔 화면에 올린다. 더 바뀔 일이 없는 앞 글자는 확정한다.
+function refresh() {
   const syl = composeAll(buf);
-  const last = syl[syl.length - 1];
-  if (syl.length > 1) {
-    buf = last.keys.slice();
-    K.input(syl.slice(0, -1).map(render).join(''), render(last));
-  } else {
-    K.compose(render(last));
+  let keep = Math.min(1, syl.length);
+  if (syl.length >= 2) {
+    // 마지막이 자음 하나면 획추가·쌍자음으로 앞 글자의 받침이 될 수 있어(만+ㅎ→많) 앞 글자도 붙잡아 둔다.
+    const last = syl[syl.length - 1], prev = syl[syl.length - 2];
+    if (last.cho && !last.jung && prev.cho && prev.jung) keep = 2;
   }
+  const done = syl.slice(0, syl.length - keep);
+  const rest = syl.slice(syl.length - keep);
+  buf = rest.flatMap(x => x.keys);
+  const text = rest.map(render).join('');
+  if (done.length) K.input(done.map(render).join(''), text);
+  else K.compose(text);
 }
+// 나랏글 한글 키
+function naraKey(k) {
+  const n = buf.length, last = buf[n - 1], prev = buf[n - 2];
+  // ㅘ(ㅗ+ㅏ)·ㅝ(ㅜ+ㅓ)의 뒤쪽 모음인지
+  const inPair = (prev === 'ㅗ' && (last === 'ㅏ' || last === 'ㅐ')) || (prev === 'ㅜ' && (last === 'ㅓ' || last === 'ㅔ'));
+  switch (k) {
+    case 'ㅏㅓ':
+      if (inPair) return;                               // 워: ㅗㅜ ㅗㅜ ㅏㅓ ㅏㅓ 로 눌러도 그대로 ㅝ
+      if (last === 'ㅏ') buf[n - 1] = 'ㅓ';
+      else if (last === 'ㅓ') buf[n - 1] = 'ㅏ';
+      else if (last === 'ㅜ') buf.push('ㅓ');           // ㅝ
+      else buf.push('ㅏ');                              // ㅗ 뒤면 ㅘ
+      break;
+    case 'ㅗㅜ':
+      if (last === 'ㅗ') buf[n - 1] = 'ㅜ';
+      else if (last === 'ㅜ') buf[n - 1] = 'ㅗ';
+      else buf.push('ㅗ');
+      break;
+    case 'ㅣ': {
+      const made = { 'ㅏ': 'ㅐ', 'ㅓ': 'ㅔ', 'ㅑ': 'ㅒ', 'ㅕ': 'ㅖ' }[last];
+      if (made) buf[n - 1] = made;                      // ㅘ+ㅣ=ㅙ, ㅝ+ㅣ=ㅞ 도 여기서 된다
+      else buf.push('ㅣ');                              // ㅗ·ㅜ·ㅡ 뒤면 ㅚ·ㅟ·ㅢ
+      break;
+    }
+    case 'add': {
+      const made = !inPair && STROKE[last];
+      if (!made) return;
+      buf[n - 1] = made;
+      break;
+    }
+    case 'dbl': {
+      const made = DOUBLE[last];
+      if (!made) return;
+      buf[n - 1] = made;
+      break;
+    }
+    default: buf.push(k);                               // ㄱ ㄴ ㄹ ㅁ ㅅ ㅇ ㅡ
+  }
+  refresh();
+}
+const NARA_KEYS = new Set(['ㄱ', 'ㄴ', 'ㄹ', 'ㅁ', 'ㅅ', 'ㅇ', 'ㅡ', 'ㅣ', 'ㅏㅓ', 'ㅗㅜ', 'add', 'dbl']);
 function typeChar(k) {
-  const ch = label(k);
-  if (!symPage && lang === 'ko' && isJamo(ch)) typeJamo(ch);
-  else { flush(); K.commit(ch); }
+  if (layerName() === 'ko' && NARA_KEYS.has(k)) { naraKey(k); return; }
+  flush();
+  K.commit(label(k));
   if (shift === 1) { shift = 0; relabel(); }
 }
 function backspace() {
-  if (buf.length) {
-    buf.pop();
-    K.compose(buf.length ? render(composeAll(buf).pop()) : '');
-  } else {
-    K.backspace();
-  }
+  if (buf.length) { buf.pop(); refresh(); }
+  else K.backspace();
 }
 function act(k) {
   switch (k) {
@@ -276,26 +348,38 @@ function act(k) {
     default: typeChar(k);
   }
 }
+function hasLong(k) {
+  return k === 'space' || k === 'lang' || (layerName() === 'ko' && k in LONG_DIGIT);
+}
 function longAct(k) {
   if (k === 'space') { note('새 화면 확인 중…'); K.update(); }
   else if (k === 'lang') K.showPicker();
+  else { flush(); K.commit(LONG_DIGIT[k]); }
 }
 
 /* ───────── 터치 ───────── */
-const HOLD_KEYS = { space: 1, lang: 1 };   // 길게 누르기 기능이 있어 손을 뗄 때 입력되는 키
+// 길게 누르기 기능이 있는 키는 손을 뗄 때(또는 다음 키를 누를 때) 입력된다.
 const touches = new Map();
 
+function fire(t) {
+  if (!t.pending) return;
+  t.pending = false;
+  clearTimeout(t.timer);
+  act(t.k);
+}
 kb.addEventListener('pointerdown', e => {
   const key = e.target.closest('.key');
   if (!key) return;
   e.preventDefault();
+  for (const o of touches.values()) fire(o);       // 앞 키를 아직 누르고 있어도 순서대로 입력
   const k = key.dataset.k;
-  const t = { key, k, timer: 0, fired: false };
+  const t = { key, k, timer: 0, pending: false };
   touches.set(e.pointerId, t);
   key.classList.add('down');
   K.haptic();
-  if (HOLD_KEYS[k]) {
-    t.timer = setTimeout(() => { t.fired = true; K.haptic(); longAct(k); }, LONG_PRESS);
+  if (hasLong(k)) {
+    t.pending = true;
+    t.timer = setTimeout(() => { t.pending = false; K.haptic(); longAct(k); }, LONG_PRESS);
   } else {
     act(k);
     if (k === 'back') {
@@ -307,10 +391,10 @@ function release(e) {
   const t = touches.get(e.pointerId);
   if (!t) return;
   touches.delete(e.pointerId);
+  if (e.type === 'pointerup') fire(t);
   clearTimeout(t.timer);
   clearInterval(t.timer);
   t.key.classList.remove('down');
-  if (HOLD_KEYS[t.k] && !t.fired && e.type === 'pointerup') act(t.k);
 }
 window.addEventListener('pointerup', release);
 window.addEventListener('pointercancel', release);
