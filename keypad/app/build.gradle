@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.mykeypad.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.mykeypad.app'
+        minSdk 29
+        targetSdk 34
+        versionCode 2
+        versionName '1.1'
+    }
+
+    // 항상 같은 서명 키를 써야 폰에서 "덮어쓰기 설치"가 된다.
+    signingConfigs {
+        main {
+            storeFile rootProject.file('keystore/mykeypad.jks')
+            storePassword 'mykeypad'
+            keyAlias 'mykeypad'
+            keyPassword 'mykeypad'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.main
+        }
+        debug {
+            signingConfig signingConfigs.main
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+    }
+}

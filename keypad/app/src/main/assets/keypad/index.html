@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>나만의 키패드</title>
+<style>
+  :root {
+    --bg: #e4e6ea; --key: #ffffff; --key2: #c3c8d0; --text: #15171a;
+    --down: #aeb4be; --accent: #1a73e8; --accent-text: #ffffff; --hint: #6b7280;
+  }
+  :root[data-theme="dark"] {
+    --bg: #1b1c1f; --key: #3c3e44; --key2: #28292d; --text: #f2f3f5;
+    --down: #5d6068; --accent: #8ab4f8; --accent-text: #10131a; --hint: #9aa0aa;
+  }
+  html, body {
+    margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    font-family: system-ui, -apple-system, "Noto Sans KR", sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  #kb {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    padding: 5px 2px 6px; box-sizing: border-box; touch-action: none;
+  }
+  .row { flex: 1 1 0; display: flex; min-height: 0; }
+  .key {
+    flex: 1 1 0; min-width: 0; display: flex; padding: 3px 2.5px; box-sizing: border-box;
+  }
+  .gap { flex: 0.5 1 0; }
+  .cap {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    background: var(--key); border-radius: 7px; font-size: 21px; line-height: 1;
+    box-shadow: 0 1px 0 rgba(0,0,0,.22); white-space: nowrap; overflow: hidden;
+  }
+  .key.fn .cap { background: var(--key2); font-size: 15px; }
+  .key.num .cap { font-size: 18px; }
+  .key.space .cap { font-size: 12px; color: var(--hint); }
+  .key.enter .cap { background: var(--accent); color: var(--accent-text); font-size: 15px; }
+  .key.on .cap { background: var(--accent); color: var(--accent-text); }
+  .key.down .cap { background: var(--down); }
+
+  /* 브라우저에서 링크로 열었을 때만 보이는 시험용 화면 */
+  #test { display: none; }
+  body.browser #test {
+    display: block; position: absolute; left: 0; right: 0; top: 0; bottom: 290px;
+    padding: 12px; box-sizing: border-box; -webkit-user-select: text; user-select: text;
+  }
+  body.browser #test p { margin: 0 0 8px; font-size: 13px; color: var(--hint); }
+  body.browser #out {
+    width: 100%; height: calc(100% - 30px); box-sizing: border-box; resize: none;
+    font-size: 18px; padding: 10px; border-radius: 8px; border: 1px solid var(--key2);
+    background: var(--key); color: var(--text); font-family: inherit;
+  }
+  body.browser #kb { top: auto; height: 290px; }
+</style>
+</head>
+<body>
+<div id="test">
+  <p>시험 화면 — 아래 키패드를 누르면 여기에 입력됩니다.</p>
+  <textarea id="out" readonly></textarea>
+</div>
+<div id="kb"></div>
+
+<script>
+'use strict';
+
+/* ───────── 설정: 여기 값만 바꿔도 모양이 바뀝니다 ───────── */
+const VERSION = 'v1';        // 화면이 새로 반영됐는지 스페이스바에서 확인하는 표시
+const HEIGHT_DP = 290;       // 키패드 전체 높이
+const REPEAT_DELAY = 380;    // 지우기 키를 누르고 있을 때 연속 삭제가 시작되는 시간(ms)
+const REPEAT_EVERY = 55;     // 연속 삭제 간격(ms)
+const LONG_PRESS = 600;      // 길게 누르기 판정 시간(ms)
+
+/* ───────── 자판 배열 ───────── */
+const NUM = [...'1234567890'];
+const LAYERS = {
+  ko: [NUM, [...'ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ'], [...'ㅁㄴㅇㄹㅎㅗㅓㅏㅣ'], ['shift', ...'ㅋㅌㅊㅍㅠㅜㅡ', 'back']],
+  en: [NUM, [...'qwertyuiop'], [...'asdfghjkl'], ['shift', ...'zxcvbnm', 'back']],
+  sym1: [NUM, [...'+×÷=/_<>[]'], [...'!@#₩%^&*()'], ['page', ...'-\'":;?~', 'back']],
+  sym2: [NUM, [...'`|\\{}€$£¥°'], [...'•○●□■♤♡◇♧☆'], ['page', ...'…·¿¡«»※', 'back']],
+};
+const BOTTOM = ['sym', 'lang', ',', 'space', '.', 'enter'];
+const WIDTH = { shift: 1.5, back: 1.5, page: 1.5, sym: 1.5, lang: 1.2, space: 4, enter: 1.5 };
+const KO_SHIFT = { 'ㅂ': 'ㅃ', 'ㅈ': 'ㅉ', 'ㄷ': 'ㄸ', 'ㄱ': 'ㄲ', 'ㅅ': 'ㅆ', 'ㅐ': 'ㅒ', 'ㅔ': 'ㅖ' };
+
+/* ───────── 한글 조합 (두벌식) ───────── */
+const CHO = [...'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'];
+const JUNG = [...'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'];
+const JONG = ['', ...'ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ'];
+const JUNG_PAIR = { 'ㅗㅏ': 'ㅘ', 'ㅗㅐ': 'ㅙ', 'ㅗㅣ': 'ㅚ', 'ㅜㅓ': 'ㅝ', 'ㅜㅔ': 'ㅞ', 'ㅜㅣ': 'ㅟ', 'ㅡㅣ': 'ㅢ' };
+const JONG_PAIR = { 'ㄱㅅ': 'ㄳ', 'ㄴㅈ': 'ㄵ', 'ㄴㅎ': 'ㄶ', 'ㄹㄱ': 'ㄺ', 'ㄹㅁ': 'ㄻ', 'ㄹㅂ': 'ㄼ', 'ㄹㅅ': 'ㄽ', 'ㄹㅌ': 'ㄾ', 'ㄹㅍ': 'ㄿ', 'ㄹㅎ': 'ㅀ', 'ㅂㅅ': 'ㅄ' };
+const isJamo = ch => CHO.includes(ch) || JUNG.includes(ch);
+
+// 누른 자모 목록을 글자(음절) 목록으로 바꾼다.
+function composeAll(keys) {
+  const out = [];
+  let cur = null;
+  const start = () => { cur = { cho: '', jung: '', jong: '', j1: '', j2: '', keys: [] }; out.push(cur); };
+  for (const k of keys) {
+    if (!cur) start();
+    if (!JUNG.includes(k)) {                       // 자음
+      if (!cur.cho && !cur.jung) {
+        cur.cho = k;
+      } else if (!cur.jung) {
+        start(); cur.cho = k;
+      } else if (!cur.jong) {
+        if (cur.cho && JONG.indexOf(k) > 0) { cur.jong = k; cur.j1 = k; }
+        else { start(); cur.cho = k; }
+      } else {
+        const pair = !cur.j2 && JONG_PAIR[cur.jong + k];
+        if (pair) { cur.j2 = k; cur.jong = pair; }
+        else { start(); cur.cho = k; }
+      }
+      cur.keys.push(k);
+    } else {                                       // 모음
+      if (!cur.jung) {
+        cur.jung = k; cur.keys.push(k);
+      } else if (!cur.jong) {
+        const pair = JUNG_PAIR[cur.jung + k];
+        if (pair) { cur.jung = pair; cur.keys.push(k); }
+        else { start(); cur.jung = k; cur.keys.push(k); }
+      } else {                                     // 받침이 다음 글자의 첫소리로 넘어간다
+        const prev = cur;
+        let moved;
+        if (prev.j2) { moved = prev.j2; prev.jong = prev.j1; prev.j2 = ''; }
+        else { moved = prev.jong; prev.jong = ''; prev.j1 = ''; }
+        prev.keys.pop();
+        start(); cur.cho = moved; cur.jung = k; cur.keys.push(moved, k);
+      }
+    }
+  }
+  return out;
+}
+function render(s) {
+  if (s.cho && s.jung) {
+    return String.fromCharCode(0xAC00 + (CHO.indexOf(s.cho) * 21 + JUNG.indexOf(s.jung)) * 28 + JONG.indexOf(s.jong));
+  }
+  return s.cho || s.jung;
+}
+
+/* ───────── 폰과 연결 (앱 안에서는 window.Keypad, 브라우저에서는 시험용 대역) ───────── */
+const inApp = !!window.Keypad;
+const K = inApp ? window.Keypad : mockBridge();
+
+function mockBridge() {
+  document.body.classList.add('browser');
+  const out = document.getElementById('out');
+  let done = '', comp = '';
+  const show = () => { out.value = done + comp; out.scrollTop = out.scrollHeight; };
+  return {
+    input(c, p) { done += c; comp = p; show(); },
+    commit(t) { done += comp + t; comp = ''; show(); },
+    compose(t) { comp = t; show(); },
+    finishCompose() { done += comp; comp = ''; show(); },
+    backspace() { done = [...done].slice(0, -1).join(''); show(); },
+    enter() { done += comp + '\n'; comp = ''; show(); },
+    haptic() { if (navigator.vibrate) navigator.vibrate(8); },
+    setHeight() {}, showPicker() {}, hide() {},
+    update() { location.reload(); },
+    info() { return JSON.stringify({ dark: matchMedia('(prefers-color-scheme: dark)').matches }); },
+  };
+}
+
+/* ───────── 상태 ───────── */
+let lang = 'ko';        // 'ko' | 'en'
+let symPage = 0;        // 0 = 글자판, 1·2 = 기호판
+let shift = 0;          // 0 꺼짐, 1 한 글자만, 2 고정(영문)
+let shiftAt = 0;
+let buf = [];           // 조합 중인 글자의 자모
+let enterLabel = '⏎';
+let spaceNote = '';
+let noteTimer = 0;
+
+const kb = document.getElementById('kb');
+const layerName = () => symPage ? 'sym' + symPage : lang;
+
+/* ───────── 화면 그리기 ───────── */
+function label(k) {
+  switch (k) {
+    case 'shift': return shift === 2 ? '⇪' : '⇧';
+    case 'back': return '⌫';
+    case 'page': return symPage + '/2';
+    case 'sym': return symPage ? (lang === 'ko' ? '한글' : 'ABC') : '!#1';
+    case 'lang': return '한/영';
+    case 'space': return spaceNote || '나만의 키패드 ' + VERSION;
+    case 'enter': return enterLabel;
+  }
+  if (shift && !symPage) {
+    if (lang === 'ko') return KO_SHIFT[k] || k;
+    if (/^[a-z]$/.test(k)) return k.toUpperCase();
+  }
+  return k;
+}
+function draw() {
+  kb.textContent = '';
+  const rows = [...LAYERS[layerName()], BOTTOM];
+  rows.forEach((row, r) => {
+    const el = document.createElement('div');
+    el.className = 'row';
+    const pad = row.length === 9 && r === 2;
+    if (pad) el.appendChild(Object.assign(document.createElement('div'), { className: 'gap' }));
+    for (const k of row) {
+      const key = document.createElement('div');
+      const fn = k.length > 1;
+      key.className = 'key' + (fn ? ' fn ' + k : '') + (r === 0 ? ' num' : '');
+      key.style.flexGrow = WIDTH[k] || 1;
+      key.dataset.k = k;
+      const cap = document.createElement('div');
+      cap.className = 'cap';
+      key.appendChild(cap);
+      el.appendChild(key);
+    }
+    if (pad) el.appendChild(Object.assign(document.createElement('div'), { className: 'gap' }));
+    kb.appendChild(el);
+  });
+  relabel();
+}
+function relabel() {
+  for (const key of kb.querySelectorAll('.key')) {
+    key.firstChild.textContent = label(key.dataset.k);
+    if (key.dataset.k === 'shift') key.classList.toggle('on', shift > 0);
+  }
+}
+function note(text) {
+  spaceNote = text;
+  relabel();
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { spaceNote = ''; relabel(); }, 2500);
+}
+
+/* ───────── 입력 처리 ───────── */
+function flush() {
+  if (buf.length) { buf = []; K.finishCompose(); }
+}
+function typeJamo(j) {
+  buf.push(j);
+  const syl = composeAll(buf);
+  const last = syl[syl.length - 1];
+  if (syl.length > 1) {
+    buf = last.keys.slice();
+    K.input(syl.slice(0, -1).map(render).join(''), render(last));
+  } else {
+    K.compose(render(last));
+  }
+}
+function typeChar(k) {
+  const ch = label(k);
+  if (!symPage && lang === 'ko' && isJamo(ch)) typeJamo(ch);
+  else { flush(); K.commit(ch); }
+  if (shift === 1) { shift = 0; relabel(); }
+}
+function backspace() {
+  if (buf.length) {
+    buf.pop();
+    K.compose(buf.length ? render(composeAll(buf).pop()) : '');
+  } else {
+    K.backspace();
+  }
+}
+function act(k) {
+  switch (k) {
+    case 'back': backspace(); break;
+    case 'enter': flush(); K.enter(); break;
+    case 'space': flush(); K.commit(' '); break;
+    case 'shift': {
+      const now = Date.now();
+      if (lang === 'en' && shift === 1 && now - shiftAt < 400) shift = 2;
+      else shift = shift ? 0 : 1;
+      shiftAt = now;
+      relabel();
+      break;
+    }
+    case 'lang': flush(); lang = lang === 'ko' ? 'en' : 'ko'; symPage = 0; shift = 0; draw(); break;
+    case 'sym': flush(); symPage = symPage ? 0 : 1; shift = 0; draw(); break;
+    case 'page': symPage = symPage === 1 ? 2 : 1; draw(); break;
+    default: typeChar(k);
+  }
+}
+function longAct(k) {
+  if (k === 'space') { note('새 화면 확인 중…'); K.update(); }
+  else if (k === 'lang') K.showPicker();
+}
+
+/* ───────── 터치 ───────── */
+const HOLD_KEYS = { space: 1, lang: 1 };   // 길게 누르기 기능이 있어 손을 뗄 때 입력되는 키
+const touches = new Map();
+
+kb.addEventListener('pointerdown', e => {
+  const key = e.target.closest('.key');
+  if (!key) return;
+  e.preventDefault();
+  const k = key.dataset.k;
+  const t = { key, k, timer: 0, fired: false };
+  touches.set(e.pointerId, t);
+  key.classList.add('down');
+  K.haptic();
+  if (HOLD_KEYS[k]) {
+    t.timer = setTimeout(() => { t.fired = true; K.haptic(); longAct(k); }, LONG_PRESS);
+  } else {
+    act(k);
+    if (k === 'back') {
+      t.timer = setTimeout(() => { t.timer = setInterval(backspace, REPEAT_EVERY); }, REPEAT_DELAY);
+    }
+  }
+});
+function release(e) {
+  const t = touches.get(e.pointerId);
+  if (!t) return;
+  touches.delete(e.pointerId);
+  clearTimeout(t.timer);
+  clearInterval(t.timer);
+  t.key.classList.remove('down');
+  if (HOLD_KEYS[t.k] && !t.fired && e.type === 'pointerup') act(t.k);
+}
+window.addEventListener('pointerup', release);
+window.addEventListener('pointercancel', release);
+window.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ───────── 앱이 불러 주는 신호 ───────── */
+function applyInfo(info) {
+  if (!info) return;
+  document.documentElement.dataset.theme = info.dark ? 'dark' : 'light';
+  const action = (info.imeOptions || 0) & 0xFF;
+  const noAction = ((info.imeOptions || 0) & 0x40000000) !== 0;
+  enterLabel = noAction ? '⏎' : ({ 2: '이동', 3: '검색', 4: '전송', 5: '다음', 6: '완료' }[action] || '⏎');
+  const cls = (info.inputType || 0) & 0xF;      // 2 숫자, 3 전화번호
+  symPage = (cls === 2 || cls === 3) ? 1 : 0;
+  shift = 0;
+  draw();
+}
+window.onKeypadStart = info => { buf = []; applyInfo(info); };   // 입력창이 열릴 때
+window.onKeypadFinish = () => { buf = []; };                     // 입력창이 닫힐 때
+window.onKeypadReset = () => { buf = []; };                      // 커서를 옮기는 등 조합이 끊길 때
+window.onKeypadUpdate = status => {                              // 새 화면 확인 결과
+  if (status === 'updated') note('새 화면 적용됨 ' + VERSION);
+  else if (status === 'same') note('이미 최신입니다');
+  else if (status === 'nourl') note('앱에서 주소를 먼저 넣어 주세요');
+  else note('받아오지 못했습니다');
+};
+
+K.setHeight(HEIGHT_DP);
+let info = {};
+try { info = JSON.parse(K.info()); } catch (e) {}
+applyInfo(info);
+</script>
+</body>
+</html>
